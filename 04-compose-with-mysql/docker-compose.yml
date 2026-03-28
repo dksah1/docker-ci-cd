@@ -1,0 +1,52 @@
+# ── Docker Compose: Node.js + MySQL ─────────────────
+
+services:
+  # ── Node.js Application ──
+  app:
+    build: .
+    ports:
+      - "3000:3000"
+    environment:
+      PORT: 3000
+      DB_HOST: mysql           # Service name = hostname inside Docker network
+      DB_PORT: 3306
+      DB_USER: ${DB_USER:-root}
+      DB_PASSWORD: ${DB_PASSWORD:-rootpassword}
+      DB_NAME: ${DB_NAME:-myapp}
+    depends_on:
+      mysql:
+        condition: service_healthy   # Wait until MySQL passes health check
+    restart: unless-stopped
+    networks:
+      - app-network
+
+  # ── MySQL Database ──
+  mysql:
+    image: mysql:8.0
+    ports:
+      - "3307:3306"            # Map to 3307 on host (avoid conflicts)
+    environment:
+      MYSQL_ROOT_PASSWORD: ${DB_PASSWORD:-rootpassword}
+      MYSQL_DATABASE: ${DB_NAME:-myapp}
+    volumes:
+      - mysql_data:/var/lib/mysql                          # Persist data
+      - ./init.sql:/docker-entrypoint-initdb.d/init.sql    # Auto-init
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "localhost"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
+    restart: unless-stopped
+    networks:
+      - app-network
+
+# ── Named Volumes ──
+volumes:
+  mysql_data:
+    driver: local
+
+# ── Networks ──
+networks:
+  app-network:
+    driver: bridge

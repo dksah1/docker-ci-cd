@@ -1,0 +1,88 @@
+# ── Docker Compose: Real-World Project ────────────────
+# Node.js + MySQL + Redis + Nginx
+
+services:
+  # ── Nginx Reverse Proxy ──
+  nginx:
+    build: ./nginx
+    ports:
+      - "80:80"
+    depends_on:
+      app:
+        condition: service_healthy
+    restart: unless-stopped
+    networks:
+      - frontend
+
+  # ── Node.js Application (2 replicas) ──
+  app:
+    build: ./app
+    deploy:
+      replicas: 2                   # Run 2 instances for load balancing
+    environment:
+      PORT: 3000
+      DB_HOST: mysql
+      DB_PORT: 3306
+      DB_USER: ${DB_USER:-root}
+      DB_PASSWORD: ${DB_PASSWORD:-rootpassword}
+      DB_NAME: ${DB_NAME:-realworld}
+      REDIS_URL: redis://redis:6379
+      JWT_SECRET: ${JWT_SECRET:-super-secret-change-in-production}
+      NODE_ENV: production
+    depends_on:
+      mysql:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    restart: unless-stopped
+    networks:
+      - frontend
+      - backend
+
+  # ── MySQL Database ──
+  mysql:
+    image: mysql:8.0
+    ports:
+      - "3307:3306"               # Exposed on 3307 for external tools
+    environment:
+      MYSQL_ROOT_PASSWORD: ${DB_PASSWORD:-rootpassword}
+      MYSQL_DATABASE: ${DB_NAME:-realworld}
+    volumes:
+      - mysql_data:/var/lib/mysql
+      - ./mysql/init.sql:/docker-entrypoint-initdb.d/init.sql
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "localhost"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 30s
+    restart: unless-stopped
+    networks:
+      - backend
+
+  # ── Redis Cache ──
+  redis:
+    image: redis:7-alpine
+    command: redis-server --maxmemory 128mb --maxmemory-policy allkeys-lru
+    volumes:
+      - redis_data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    restart: unless-stopped
+    networks:
+      - backend
+
+# ── Volumes ──
+volumes:
+  mysql_data:
+  redis_data:
+
+# ── Networks ──
+networks:
+  frontend:    # Nginx ↔ App
+    driver: bridge
+  backend:     # App ↔ MySQL/Redis
+    driver: bridge
